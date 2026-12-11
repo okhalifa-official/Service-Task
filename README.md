@@ -3,275 +3,222 @@
 **Course:** CS425 Service-Oriented Programming
 **Student:** Omar Khalifa — *ID: 247923*
 
-A small course-platform backend built as two independent NestJS microservices behind an API Gateway, each with its own MongoDB database, plus a Next.js frontend that talks only to the gateway.
+A small course-platform backend built as three independent NestJS microservices (users, courses, enrollments) behind an API Gateway, each with its own MongoDB database, plus a Next.js frontend that talks only to the gateway.
 
 ---
 
 ## 1. Architecture
 
-```
-            ┌────────────────────────────┐
-            │  Next.js frontend  :3002   │
-            └─────────────┬──────────────┘
-                          │ HTTP (JSON)
-            ┌─────────────▼──────────────┐
-            │    API Gateway     :4000   │   routes by path prefix
-            └──────┬──────────────┬──────┘
-         /user/... │              │ /course/...
-     ┌─────────────▼───┐      ┌───▼─────────────┐
-     │ user-service    │      │ course-service  │
-     │ :3000           │      │ :3001           │
-     └────────┬────────┘      └────────┬────────┘
-              │                        │
-        ┌─────▼─────┐            ┌─────▼──────┐
-        │ users_db  │            │ courses_db │   MongoDB Atlas
-        └───────────┘            └────────────┘
-```
+| Component          | Port | Database          | Responsibility                                                                 |
+| ------------------ | ---- | ----------------- | ------------------------------------------------------------------------------ |
+| frontend           | 3002 | —                 | Next.js UI; calls only the gateway                                             |
+| api-gateway        | 4000 | —                 | Single public entry point; forwards requests to the services (no business logic) |
+| user-service       | 3000 | `users_db`        | User registration, login, user CRUD                                            |
+| course-service     | 3001 | `courses_db`      | Course CRUD                                                                    |
+| enrollment-service | 3003 | `enrollments_db`  | Enroll a user in a course; validates both through the other services over HTTP |
 
-| Component      | Port | Responsibility                                      | Database     |
-| -------------- | ---- | --------------------------------------------------- | ------------ |
-| frontend       | 3002 | User interface (Next.js)                            | —            |
-| api-gateway    | 4000 | Single entry point; forwards requests to services   | —            |
-| user-service   | 3000 | User registration, login, user CRUD                 | `users_db`   |
-| course-service | 3001 | Course CRUD                                         | `courses_db` |
+### Request flow
+
+```
+Browser (Next.js :3002)
+   │  HTTP + JSON
+   ▼
+API Gateway :4000   ── GET /health (own)
+   │  forward(): method + path + body, 5 s timeout
+   ├── /users/*        ──► user-service       :3000 ──► users_db
+   ├── /courses/*      ──► course-service     :3001 ──► courses_db
+   └── /enrollments/*  ──► enrollment-service :3003 ──► enrollments_db
+                                  │  GET /users/:id   (HTTP, 5 s timeout)
+                                  ├──────────────────► user-service
+                                  │  GET /courses/:id (HTTP, 5 s timeout)
+                                  └──────────────────► course-service
+```
 
 **Design principles**
 
 - **Single entry point.** The browser only calls the gateway; service URLs are never exposed to the client.
-- **Database per service.** Each service owns its own database and connection settings; services never read each other's data.
-- **Thin gateway.** The gateway contains no business logic. It forwards the method, path and body to a fixed, configured destination and passes the service's response (including error status codes) back unchanged.
-- **Independent deployment.** Every component is its own Node.js project with its own `package.json` and configuration and can be started, stopped or replaced on its own.
+- **Database per service.** Each service owns its database; no service reads another's data. Enrollment-service talks to the user and course services over HTTP, never to their databases.
+- **Thin gateway.** It forwards the method, path and body to a configured destination and returns the service's response and status code unchanged.
+- **Independent deployment.** Every component has its own `package.json` and `.env` and can be started, stopped or replaced on its own.
 
 ---
 
 ## 2. Technology Stack
 
-| Layer      | Technology                                               |
-| ---------- | -------------------------------------------------------- |
-| Frontend   | Next.js 16 (App Router), React 19, TypeScript            |
-| Gateway    | NestJS 12, `@nestjs/config`, native `fetch`              |
-| Services   | NestJS 12, `class-validator`, official `mongodb` driver  |
-| Database   | MongoDB Atlas (one database per service)                 |
-| Runtime    | Node.js 22+                                              |
+| Layer    | Technology                                              |
+| -------- | ------------------------------------------------------- |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript           |
+| Gateway  | NestJS 12, `@nestjs/config`, native `fetch`             |
+| Services | NestJS 12, `class-validator`, official `mongodb` driver |
+| Database | MongoDB Atlas (one database per service)                |
+| Runtime  | Node.js 22+                                             |
 
 ---
 
-## 3. Project Structure
-
-```
-task/
-├── api-gateway/
-│   └── src/
-│       ├── main.ts                 # bootstrap, CORS, port
-│       ├── app.module.ts
-│       ├── gateway.service.ts      # forward(): proxies a request to a service
-│       ├── user.controller.ts      # /user/*   → user-service
-│       ├── course.controller.ts    # /course/* → course-service
-│       ├── health.controller.ts    # GET /health
-│       └── logger.middleware.ts    # logs every incoming request
-├── user-service/
-│   └── src/
-│       ├── main.ts
-│       ├── database.ts             # MongoDB connection, indexes, seed data, id counter
-│       ├── utils/transform.interceptor.ts
-│       └── user/
-│           ├── user.controller.ts
-│           ├── user.service.ts
-│           ├── user.logger.ts
-│           └── dto/ (user.dto.ts, update-user.dto.ts)
-├── course-service/
-│   └── src/
-│       ├── main.ts
-│       ├── database.ts
-│       ├── utils/transform.interceptor.ts
-│       └── course/
-│           ├── course.controller.ts
-│           ├── course.service.ts
-│           ├── course.logger.ts
-│           └── dto/ (course.dto.ts, update-course.dto.ts)
-└── frontend/
-    ├── app/
-    │   ├── page.tsx                # home
-    │   ├── login/page.tsx          # login & register
-    │   ├── courses/page.tsx        # list, search, edit, delete courses
-    │   └── users/page.tsx          # list, search, edit, delete users
-    └── lib/
-        ├── api.ts                  # fetch wrapper for the gateway
-        └── types.ts
-```
-
----
-
-## 4. Setup and Running
+## 3. Setup and Running
 
 ### Prerequisites
 
 - Node.js 22 or newer
 - A MongoDB Atlas cluster with a database user, and your IP allowed under **Network Access**
 
-### 4.1 Configure environment variables
+### 3.1 Environment variables
 
-Each backend component reads its own `.env` file. A `.env.example` template is provided in each folder. Copy it to `.env` and fill in the values.
+Each app reads its own env file. Copy the `.env.example` in each folder to `.env` (frontend: `.env.local.example` to `.env.local`) and fill in the values. Never commit real values.
 
-**user-service/.env**
+| App                | File                  | Variables (see the example file for defaults)                                                              |
+| ------------------ | --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| user-service       | `user-service/.env`       | `PORT`, `MONGODB_URI`, `MONGODB_DB_NAME` (`users_db`)                                                  |
+| course-service     | `course-service/.env`     | `PORT`, `MONGODB_URI`, `MONGODB_DB_NAME` (`courses_db`)                                                |
+| enrollment-service | `enrollment-service/.env` | `PORT`, `MONGODB_URI`, `MONGODB_DB_NAME` (`enrollments_db`), `USER_SERVICE_URL`, `COURSE_SERVICE_URL` |
+| api-gateway        | `api-gateway/.env`        | `PORT`, `USER_SERVICE_URL`, `COURSE_SERVICE_URL`, `ENROLLMENT_SERVICE_URL`, `FRONTEND_ORIGIN`          |
+| frontend           | `frontend/.env.local`     | `NEXT_PUBLIC_API_URL` (gateway URL, default `http://localhost:4000`)                                   |
+
+Example shape for a service that uses MongoDB (placeholders only):
+
 ```dotenv
+PORT=3000
 MONGODB_URI=mongodb+srv://<db_user>:<db_password>@<cluster-host>/
 MONGODB_DB_NAME=users_db
 ```
 
-**course-service/.env**
-```dotenv
-MONGODB_URI=mongodb+srv://<db_user>:<db_password>@<cluster-host>/
-MONGODB_DB_NAME=courses_db
-```
+> `.env` files contain credentials and are excluded from version control. Special characters in the database password must be URL-encoded (for example `@` becomes `%40`). `FRONTEND_ORIGIN` (gateway CORS) accepts several comma-separated origins and defaults to `http://localhost:3002`.
 
-**api-gateway/.env**
-```dotenv
-PORT=4000
-USER_SERVICE_URL=http://localhost:3000
-COURSE_SERVICE_URL=http://localhost:3001
-```
+### 3.2 Install and start
 
-The frontend needs no configuration. It uses `http://localhost:4000` by default and can be pointed elsewhere with `NEXT_PUBLIC_API_URL`.
-
-> `.env` files contain credentials and are excluded from version control. Special characters in the database password must be URL-encoded (for example `@` → `%40`).
-
-### 4.2 Install and start
-
-Run each component in its own terminal:
+Start the components in this order, each in its own terminal (run `npm install` once per folder first):
 
 ```bash
-cd user-service   && npm install && npm run start:dev    # :3000
-cd course-service && npm install && npm run start:dev    # :3001
-cd api-gateway    && npm install && npm run start:dev    # :4000
-cd frontend       && npm install && npm run dev          # :3002
+cd user-service       && npm install && npm run start:dev   # :3000
+cd course-service     && npm install && npm run start:dev   # :3001
+cd enrollment-service && npm install && npm run start:dev   # :3003
+cd api-gateway        && npm install && npm run start:dev   # :4000
+cd frontend           && npm install && npm run dev         # :3002
 ```
 
-Open **http://localhost:3002**.
+Open **http://localhost:3002**. The services expose `GET /health` (`{ "service": "<name>", "status": "ok" }`) for a quick liveness check.
 
-On first start, each service creates its indexes and seeds sample data if its collection is empty:
+On first start, user-service and course-service create their indexes and seed sample data if their collection is empty (users `john@example.com` / `jane@example.com`, and three sample courses).
 
-- **Users:** `john@example.com` / `password123`, `jane@example.com` / `password456`
-- **Courses:** Course 1, Course 2, Course 3
+### 3.3 Smoke test
+
+`smoke-test.mjs` runs an end-to-end check through the gateway only (health, users, login, courses, enrollments and their error cases). Node 20+ is enough; no dependencies.
+
+```bash
+# user, course, enrollment services and the gateway must be running first
+npm run test:smoke          # or: node smoke-test.mjs
+GATEWAY_URL=http://localhost:4000 node smoke-test.mjs
+```
+
+It prints `PASS`/`FAIL` per step and exits with code 1 on any failure. **It writes temporary test records (a user, a course and an enrollment) to the real databases and deletes them at the end**, so only run it when you are happy with that.
 
 ---
 
-## 5. API Reference
+## 4. API Reference
 
-All requests go to the gateway at `http://localhost:4000`. Request and response bodies are JSON (`Content-Type: application/json`).
+All requests go to the gateway at `http://localhost:4000`. Bodies are JSON (`Content-Type: application/json`). Ids are positive integers.
 
-### 5.1 Gateway
+| Method | Path                | Body                                      | Success | Error statuses                         |
+| ------ | ------------------- | ----------------------------------------- | ------- | -------------------------------------- |
+| GET    | `/health`           | —                                         | 200     | —                                      |
+| GET    | `/users`            | —                                         | 200     | —                                      |
+| GET    | `/users/:id`        | —                                         | 200     | 400 bad id, 404                        |
+| POST   | `/users`            | `{ name, email, password }`               | 201     | 400 validation, 409 email exists       |
+| POST   | `/users/login`      | `{ email, password }`                     | 200     | 400 validation, 401 invalid credentials |
+| PATCH  | `/users/:id`        | any of `{ name, email, password }`        | 200     | 400, 404, 409                          |
+| DELETE | `/users/:id`        | —                                         | 200 `{ id }` | 400 bad id, 404                   |
+| GET    | `/courses`          | —                                         | 200     | —                                      |
+| GET    | `/courses/:id`      | —                                         | 200     | 400 bad id, 404                        |
+| POST   | `/courses`          | `{ name, price }`                         | 201     | 400 validation                         |
+| PATCH  | `/courses/:id`      | any of `{ name, price }`                  | 200     | 400, 404                               |
+| DELETE | `/courses/:id`      | —                                         | 200 `{ id }` | 400 bad id, 404                   |
+| GET    | `/enrollments`      | —                                         | 200     | —                                      |
+| GET    | `/enrollments/:id`  | —                                         | 200     | 400 bad id, 404                        |
+| POST   | `/enrollments`      | `{ userId, courseId }`                    | 201     | 400 validation / user or course does not exist, 409 already enrolled, 503 a service is down |
+| DELETE | `/enrollments/:id`  | —                                         | 200 `{ id }` | 400 bad id, 404                   |
 
-| Method | Path      | Description          |
-| ------ | --------- | -------------------- |
-| GET    | `/health` | Gateway health check |
+`/health` is the gateway's own check. Gateway-level errors: **503** if a service is unreachable or does not answer within 5 seconds, **502** if a service returns an unparsable response.
 
-### 5.2 Users — forwarded to user-service
+**Validation rules:** user `name` at least 3 characters, `email` a valid address (trimmed, lowercased, unique), `password` a string of at least 6 characters (login only requires a non-empty string). Course `name` non-empty, `price` a number >= 0. Enrollment `userId` and `courseId` positive integers. Unknown fields are rejected with 400.
 
-| Method | Path          | Body                                   | Description                      |
-| ------ | ------------- | -------------------------------------- | -------------------------------- |
-| GET    | `/user`       | —                                      | List all users (no passwords)    |
-| GET    | `/user/:id`   | —                                      | Get one user                     |
-| POST   | `/user`       | `{ name, email, password }`            | Register a new user              |
-| PUT    | `/user/login` | `{ email, password }`                  | Log in                           |
-| PUT    | `/user/:id`   | any of `{ name, email, password }`     | Update only the fields sent      |
-| DELETE | `/user/:id`   | —                                      | Delete a user                    |
-
-**Validation rules:** `name` must be at least 3 characters, `email` must be a valid email address, and `password` must be at least 6 characters. Emails are trimmed and lowercased, and each email must be unique.
-
-### 5.3 Courses — forwarded to course-service
-
-| Method | Path          | Body                      | Description                 |
-| ------ | ------------- | ------------------------- | --------------------------- |
-| GET    | `/course/all` | —                         | List all courses            |
-| GET    | `/course/:id` | —                         | Get one course              |
-| POST   | `/course`     | `{ name, price }`         | Create a course             |
-| PUT    | `/course/:id` | any of `{ name, price }`  | Update only the fields sent |
-| DELETE | `/course/:id` | —                         | Delete a course             |
-
-**Validation rules:** `name` must be a non-empty string, and `price` must be a number greater than or equal to 0.
-
-### 5.4 Response format
-
-Every successful response from a service is wrapped by a global interceptor:
+**Response format.** Services wrap every success in a global interceptor, and the gateway passes it through:
 
 ```json
-{
-  "statusCode": 200,
-  "message": "Success",
-  "data": { "id": 1, "name": "Course 1", "price": 100 }
-}
+{ "statusCode": 200, "message": "Success", "data": { "id": 1, "name": "Course 1", "price": 100 } }
 ```
 
-Errors use NestJS's standard error body with the matching HTTP status. The gateway passes them through unchanged:
+Users are returned as `{ id, name, email }`; the password is never returned. An enrollment is `{ id, userId, courseId, courseName, price, enrolledAt }`. Errors use NestJS's standard body and are passed through unchanged:
 
 ```json
-{ "statusCode": 404, "message": "Course not found" }
-{ "statusCode": 400, "message": ["Price must be a non-negative number"], "error": "Bad Request" }
+{ "statusCode": 404, "message": "Course not found", "error": "Not Found" }
 ```
 
-If a service cannot be reached, the gateway responds with **503 Service Unavailable** after a 5-second timeout.
-
-### 5.5 Examples
+### Examples
 
 ```bash
 # Register
-curl -X POST http://localhost:4000/user \
-  -H "Content-Type: application/json" \
+curl -X POST http://localhost:4000/users -H "Content-Type: application/json" \
   -d '{"name":"Sara Ahmed","email":"sara@example.com","password":"secret123"}'
 
 # Log in
-curl -X PUT http://localhost:4000/user/login \
-  -H "Content-Type: application/json" \
+curl -X POST http://localhost:4000/users/login -H "Content-Type: application/json" \
   -d '{"email":"sara@example.com","password":"secret123"}'
 
 # Update only a course's price
-curl -X PUT http://localhost:4000/course/1 \
-  -H "Content-Type: application/json" \
-  -d '{"price":250}'
+curl -X PATCH http://localhost:4000/courses/1 -H "Content-Type: application/json" -d '{"price":250}'
+
+# Enroll user 1 in course 2
+curl -X POST http://localhost:4000/enrollments -H "Content-Type: application/json" \
+  -d '{"userId":1,"courseId":2}'
 ```
 
 ---
 
-## 6. Data Model
+## 5. Data Model
 
-**users** (in `users_db`)
+| Database (service)          | Collection    | Fields                                                              |
+| --------------------------- | ------------- | ------------------------------------------------------------------- |
+| `users_db` (user)           | `users`       | `id`, `name`, `email` (unique, lowercase), `password`               |
+| `courses_db` (course)       | `courses`     | `id`, `name`, `price` (>= 0)                                        |
+| `enrollments_db` (enrollment) | `enrollments` | `id`, `userId`, `courseId`, `courseName`, `price`, `enrolledAt` (ISO string); unique on (`userId`, `courseId`) |
 
-| Field      | Type   | Notes                     |
-| ---------- | ------ | ------------------------- |
-| `id`       | number | Unique, auto-incremented  |
-| `name`     | string |                           |
-| `email`    | string | Unique, stored lowercase  |
-| `password` | string |                           |
-
-**courses** (in `courses_db`)
-
-| Field   | Type   | Notes                    |
-| ------- | ------ | ------------------------ |
-| `id`    | number | Unique, auto-incremented |
-| `name`  | string |                          |
-| `price` | number | ≥ 0                      |
-
-The API uses small numeric ids (`1`, `2`, `3`, …) rather than MongoDB `ObjectId`s. Each database has a `counters` collection that hands out the next id atomically (`findOneAndUpdate` with `$inc`), so ids stay unique even when requests arrive at the same time. MongoDB's internal `_id` is never returned by the API.
+The API uses small numeric ids rather than MongoDB `ObjectId`s. Each database has a `counters` collection that hands out the next id atomically (`findOneAndUpdate` with `$inc`). MongoDB's `_id` is never returned. An enrollment stores a snapshot of the course name and price at enrollment time, so the enrollment service never needs to query `courses_db`.
 
 ---
 
-## 7. Frontend
+## 6. Frontend
 
-| Page       | Features                                                        |
-| ---------- | --------------------------------------------------------------- |
-| `/`        | Overview and navigation                                         |
-| `/login`   | Log in, or switch to the register form                          |
-| `/courses` | List all courses, search by id, edit, delete (with confirmation) |
-| `/users`   | List all users, search by id, edit, delete (with confirmation)   |
+| Page                         | Features                                                  |
+| ---------------------------- | --------------------------------------------------------- |
+| `/`                          | Overview and navigation                                   |
+| `/login`                     | Log in, or switch to the register form                    |
+| `/users`, `/users/[id]`      | List, view, edit and delete users                         |
+| `/courses`, `/courses/[id]`  | List, create, view, edit and delete courses               |
+| `/enrollments`               | List enrollments, enroll a user in a course, remove one   |
 
-When editing a user, leaving the password field empty keeps the current password.
+The frontend reads the gateway URL from `NEXT_PUBLIC_API_URL` (default `http://localhost:4000`).
 
 ---
 
-## 8. Known Limitations and Future Work
+## 7. Lab alignment
 
-- **Passwords are stored in plain text**, and the login and get-by-id responses include them. A production system should hash them (e.g. bcrypt) and never return them.
-- **No sessions or tokens.** Login checks the credentials but does not issue a JWT, so no route is protected. A natural next step is to issue a JWT at login and verify it in the gateway.
-- **Some user-service errors return a success status.** Login failures, "User not found" and "Email already exists" come back as 200 (201 on register) with only a `message`, while course-service uses proper 4xx codes. The frontend handles both styles.
-- **Service ports are hard-coded** (3000 and 3001) in each service's `main.ts`. Only the gateway's port is configurable.
+| Lab feature                                   | Where it is implemented                                                                                         |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Thin controllers (Lab 5)                      | Controllers only map routes to service methods; logic and Mongo access live in `*.service.ts`; `ParseIntPipe` on ids |
+| DTO + `ValidationPipe` (Lab 5)                | `class-validator` DTOs; global `ValidationPipe({ whitelist, forbidNonWhitelisted, transform })` in every service |
+| Proper HTTP errors and status codes (Lab 5)   | Nest exceptions (400/401/404/409); never a 200 with an error message; Mongo duplicate-key (11000) mapped to 409 |
+| Health endpoints (Lab 6)                      | `GET /health` in the gateway and every service                                                                  |
+| API Gateway forwarding (Lab 6)                | `GatewayService.forward()` to fixed, env-configured URLs, 5 s timeout, unreachable becomes 503, bad response becomes 502, service errors pass through |
+| Database per service (Lab 6)                  | `users_db`, `courses_db`, `enrollments_db`, each with its own connection settings                              |
+| Cross-service validation (Lab 6)              | Enrollment-service checks user and course over HTTP (5 s timeout); downstream 404 becomes 400 "User/Course does not exist", downstream failure becomes 503 |
+| Environment-driven configuration (Lab 6)      | Ports, URLs, DB names and CORS origin come from `.env` via `@nestjs/config`                                     |
+| Smoke test (Lab 6)                            | `smoke-test.mjs` exercises the whole system through the gateway                                                 |
+
+---
+
+## 8. Known Limitations
+
+- **Passwords are stored in plain text** (never returned by the API). **There are no sessions or JWTs**: login only checks credentials and no route is protected. Hashing and authentication come in Lab 8.
+- **No stock or capacity logic.** Any number of users can enroll in a course; the only rule is one enrollment per user and course.
+- **HTTP-only communication.** Services and the gateway talk over HTTP/JSON; the TCP transport comes in Lab 7.
+- **No distributed transactions.** Deleting a user or course does not remove their enrollments, and an enrollment keeps the course name and price from when it was created.

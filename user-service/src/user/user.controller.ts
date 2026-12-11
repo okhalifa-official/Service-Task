@@ -1,47 +1,57 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, ParseIntPipe } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import { UserService } from './user.service.js';
 import { UserDTO } from './dto/user.dto.js';
+import { LoginDTO } from './dto/login.dto.js';
 import { UpdateUserDTO } from './dto/update-user.dto.js';
 
-@Controller('user')
+@Controller('users')
 export class UserController {
-constructor(private readonly userService: UserService) {}
+  constructor(private readonly userService: UserService) {}
 
-// GET /user/all
-@Get()
-getAllUsers() {
-  return this.userService.getAllUsers();
-}
+  // GET /users
+  @Get()
+  getAllUsers() {
+    return this.userService.getAllUsers();
+  }
 
-// GET /user/:id
-@Get(':id')
-getUserById(@Param('id', ParseIntPipe) id: number) {
-  return this.userService.getById(id);
-}
+  // POST /users/login (declared before the ':id' routes)
+  @Post('login')
+  @HttpCode(200)
+  login(@Body() loginDto: LoginDTO) {
+    return this.userService.login(loginDto.email, loginDto.password);
+  }
 
-// POST /user
-@Post()
-createUser(@Body() userDto: UserDTO) {
-  return this.userService.createUser(userDto);
-}
+  // GET /users/:id
+  @Get(':id')
+  getUserById(@Param('id', ParseIntPipe) id: number) {
+    return this.userService.getById(id);
+  }
 
-// login
-@Put('login')
-login(@Body('email') email: string, @Body('password') password: string) {
-  return this.userService.login(email, password);
-}
+  // POST /users
+  @Post()
+  createUser(@Body() userDto: UserDTO) {
+    return this.userService.createUser(userDto);
+  }
 
-// PUT /user/:id
-@Put(':id')
-updateUser(@Param('id', ParseIntPipe) id: number, @Body() userDto: UpdateUserDTO) {
-  return this.userService.updateUser(id, userDto);
-}
+  // PATCH /users/:id
+  @Patch(':id')
+  updateUser(@Param('id', ParseIntPipe) id: number, @Body() userDto: UpdateUserDTO) {
+    return this.userService.updateUser(id, userDto);
+  }
 
-
-// DELETE /user/:id
-@Delete(':id')
-deleteUser(@Param('id', ParseIntPipe) id: number) {
-  return this.userService.deleteUser(id);
-}
-
+  // DELETE /users/:id
+  @Delete(':id')
+  deleteUser(@Param('id', ParseIntPipe) id: number) {
+    return this.userService.deleteUser(id);
+  }
 }

@@ -1,4 +1,4 @@
-import { IsOptional, IsString, Min, MinLength } from 'class-validator';
+import { IsNumber, IsOptional, IsString, Min, MinLength } from 'class-validator';
 
 export class UpdateCourseDTO {
     @IsOptional()
@@ -7,6 +7,7 @@ export class UpdateCourseDTO {
     name?: string;
 
     @IsOptional()
+    @IsNumber()
     @Min(0, { message: 'Price must be a non-negative number' })
     price?: number;
 }

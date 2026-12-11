@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-type ServiceName = 'user' | 'course';
+type ServiceName = 'users' | 'courses' | 'enrollments';
 
 @Injectable()
 export class GatewayService {
@@ -13,8 +13,9 @@ export class GatewayService {
   async forward(service: ServiceName, method: string, path = '', body?: unknown) {
     // Only predefined destinations can be reached through this gateway.
     const keys = {
-      user: 'USER_SERVICE_URL',
-      course: 'COURSE_SERVICE_URL',
+      users: 'USER_SERVICE_URL',
+      courses: 'COURSE_SERVICE_URL',
+      enrollments: 'ENROLLMENT_SERVICE_URL',
     };
     const baseUrl = this.config.get<string>(keys[service]);
     if (!baseUrl) throw new InternalServerErrorException('Missing service URL configuration');
@@ -34,7 +35,9 @@ export class GatewayService {
     // Each service owns its error messages; return them through the gateway.
     let result: unknown;
     try {
-      result = await response.json();
+      const text = await response.text();
+      // A successful response with no body is treated as null, not as an error.
+      result = text.trim() === '' && response.ok ? null : JSON.parse(text);
     } catch {
       throw new BadGatewayException('Service returned an invalid response');
     }

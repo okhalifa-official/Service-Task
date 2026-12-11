@@ -1,14 +1,18 @@
 import { NestFactory } from '@nestjs/core';
-import { UserModule } from './user/user.module.js';
-import { TransformInterceptor } from './utils/transform.interceptor.js';
 import { ValidationPipe } from '@nestjs/common';
+import { AppModule } from './app.module.js';
+import { TransformInterceptor } from './utils/transform.interceptor.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(UserModule);
+  const app = await NestFactory.create(AppModule);
 
-  app.useGlobalPipes(new ValidationPipe());
+  app.useGlobalPipes(
+    new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+  );
   app.useGlobalInterceptors(new TransformInterceptor());
 
-  await app.listen(3000);
+  const port = Number(process.env.PORT) || 3000;
+  await app.listen(port, '0.0.0.0');
+  console.log(`user-service running at http://localhost:${port}`);
 }
 await bootstrap();

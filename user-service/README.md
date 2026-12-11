@@ -25,6 +25,22 @@
 
 [Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
 
+## API routes
+
+Served on `PORT` (default 3000). Success body: `{ statusCode, message: 'Success', data }`; errors use Nest's default `{ statusCode, message, error }`. A user is `{ id, name, email }` (the password is never returned).
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| GET | /health | - | `{ service: 'user-service', status: 'ok' }` | - |
+| GET | /users | - | 200 `User[]` | - |
+| GET | /users/:id | - | 200 `User` | 404 User not found |
+| POST | /users | `{ name, email, password }` | 201 `User` | 400, 409 Email already exists |
+| POST | /users/login | `{ email, password }` | 200 `User` | 400, 401 Invalid email or password |
+| PATCH | /users/:id | `{ name?, email?, password? }` | 200 `User` | 400, 404, 409 |
+| DELETE | /users/:id | - | 200 `{ id }` | 404 User not found |
+
+Environment: copy `.env.example` to `.env` and set `MONGODB_URI`, `MONGODB_DB_NAME` and `PORT`. Production style: `npm run build` then `npm start`.
+
 ## Project setup
 
 ```bash

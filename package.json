@@ -1,0 +1,8 @@
+{
+  "name": "course-platform",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:smoke": "node smoke-test.mjs"
+  }
+}

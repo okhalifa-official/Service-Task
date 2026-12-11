@@ -1,14 +1,17 @@
 import { NestFactory } from '@nestjs/core';
-import { CourseModule } from './course/course.module.js';
-import { TransformInterceptor } from './utils/transform.interceptor.js';
 import { ValidationPipe } from '@nestjs/common';
+import { AppModule } from './app.module.js';
+import { TransformInterceptor } from './utils/transform.interceptor.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(CourseModule);
+  const app = await NestFactory.create(AppModule);
 
-  app.useGlobalPipes(new ValidationPipe());
+  app.useGlobalPipes(
+    new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+  );
   app.useGlobalInterceptors(new TransformInterceptor());
 
-  await app.listen(3001);
+  const port = Number(process.env.PORT) || 3001;
+  await app.listen(port, '0.0.0.0');
 }
 await bootstrap();

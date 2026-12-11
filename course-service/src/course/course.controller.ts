@@ -1,37 +1,37 @@
-import { Controller, Get, Param, ParseIntPipe, Post, Body, Put, Delete } from '@nestjs/common';
+import { Controller, Get, Param, ParseIntPipe, Post, Body, Patch, Delete } from '@nestjs/common';
 import { CourseService } from './course.service.js';
 import { CourseDTO } from './dto/course.dto.js';
 import { UpdateCourseDTO } from './dto/update-course.dto.js';
 
-@Controller('course')
+@Controller('courses')
 export class CourseController {
     constructor(private readonly courseService: CourseService) {}
 
-    // GET /course/all
-    @Get('all')
+    // GET /courses
+    @Get()
     getAllCourses(){
         return this.courseService.getAllCourses();
     }
 
-    // GET /course/:id
+    // GET /courses/:id
     @Get(':id')
     getCourseById(@Param('id', ParseIntPipe) id: number) {
         return this.courseService.getById(id);
     }
 
-    // POST /course
+    // POST /courses
     @Post()
     createCourse(@Body() courseDto: CourseDTO) {
         return this.courseService.createCourse(courseDto);
     }
 
-    // PUT /course/:id
-    @Put(':id')
+    // PATCH /courses/:id
+    @Patch(':id')
     updateCourse(@Param('id', ParseIntPipe) id: number, @Body() courseDto: UpdateCourseDTO) {
         return this.courseService.updateCourse(id, courseDto);
     }
 
-    // DELETE /course/:id
+    // DELETE /courses/:id
     @Delete(':id')
     deleteCourse(@Param('id', ParseIntPipe) id: number){
         return this.courseService.deleteCourse(id);

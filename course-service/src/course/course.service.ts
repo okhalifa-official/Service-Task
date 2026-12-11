@@ -1,8 +1,12 @@
-import { HttpException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { CourseDTO } from './dto/course.dto.js';
 import { UpdateCourseDTO } from './dto/update-course.dto.js';
 import { CourseLogger } from './course.logger.js';
 import { DatabaseService } from '../database.js';
+
+export interface Course extends CourseDTO {
+    id: number;
+}
 
 @Injectable()
 export class CourseService {
@@ -12,7 +16,7 @@ export class CourseService {
     ) {}
 
     private get courses() {
-        return this.db.collection<CourseDTO>('courses');
+        return this.db.collection<Course>('courses');
     }
 
     async getAllCourses() {
@@ -24,19 +28,14 @@ export class CourseService {
         const course = await this.courses.findOne({ id }, { projection: { _id: 0 } });
         if (!course) {
             this.courseLogger.log(`Course not found: ${id}`);
-            throw new HttpException('Course not found', 404);
+            throw new NotFoundException('Course not found');
         }
         this.courseLogger.log(`Course retrieved: ${course.name}`);
         return course;
     }
 
     async createCourse(courseDto: CourseDTO) {
-        if (!courseDto.name || courseDto.price === undefined) {
-            this.courseLogger.log('Name and price are required');
-            throw new HttpException('Name and price are required', 400);
-        }
-
-        const newCourse: CourseDTO = {
+        const newCourse: Course = {
             id: await this.db.nextId('courses'),
             name: courseDto.name,
             price: courseDto.price
@@ -54,7 +53,7 @@ export class CourseService {
             Object.entries({ name, price }).filter(([, value]) => value !== undefined),
         );
         if (Object.keys(changes).length === 0) {
-            throw new HttpException('Provide name or price to update', 400);
+            throw new BadRequestException('Provide name or price to update');
         }
 
         const updated = await this.courses.findOneAndUpdate(
@@ -64,7 +63,7 @@ export class CourseService {
         );
         if (!updated) {
             this.courseLogger.log(`Course not found for update: ${id}`);
-            throw new HttpException('Course not found', 404);
+            throw new NotFoundException('Course not found');
         }
 
         this.courseLogger.log(`Course updated: ${updated.name}`);
@@ -75,10 +74,10 @@ export class CourseService {
         const result = await this.courses.deleteOne({ id });
         if (result.deletedCount === 0) {
             this.courseLogger.log(`Course not found for deletion: ${id}`);
-            throw new HttpException('Course not found', 404);
+            throw new NotFoundException('Course not found');
         }
         this.courseLogger.log(`Course deleted: ${id}`);
-        return { message: 'Course deleted successfully' };
+        return { id };
     }
 
 }

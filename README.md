@@ -256,7 +256,7 @@ cd ../frontend && npm install && npm run dev             # http://localhost:3002
 
 Open **http://localhost:3002/chat** to chat and **http://localhost:3002/admin** for the dashboard. chat-service does not need the other services (the gateway, user, course and enrollment services) to be running.
 
-**Testing with several clients.** Presence, rooms and typing need more than one user. The chat session is kept per browser tab (sessionStorage, so a reload keeps you signed in), which means several tabs also work, but separate windows are easier to watch side by side:
+**Testing with several clients.** Presence, rooms and typing need more than one user. Each browser tab has its own socket and its own sessionStorage (the last-seen message id per room), so several tabs also work; after a reload you join again and the room history loads from MongoDB, but separate windows are easier to watch side by side:
 
 1. Open `/chat` in a normal window and join as `alice` in `#general`.
 2. Open `/chat` in a **private/incognito window** and join as `bob` in `#general`.

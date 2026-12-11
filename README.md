@@ -3,7 +3,7 @@
 **Course:** CS425 Service-Oriented Programming
 **Student:** Omar Khalifa — *ID: 247923*
 
-A small course-platform backend built as three independent NestJS microservices (users, courses, enrollments) behind an API Gateway, each with its own MongoDB database, plus a Next.js frontend that talks only to the gateway.
+A small course-platform backend built as three independent NestJS microservices (users, courses, enrollments) behind an API Gateway, each with its own MongoDB database, plus a Next.js frontend that talks only to the gateway. A fourth service, **chat-service**, adds live chat (Socket.IO) and a live statistics stream (SSE); see [section 9](#9-live-chat-cs425-assignment).
 
 ---
 
@@ -16,6 +16,7 @@ A small course-platform backend built as three independent NestJS microservices 
 | user-service       | 3000 | `users_db`        | User registration, login, user CRUD                                            |
 | course-service     | 3001 | `courses_db`      | Course CRUD                                                                    |
 | enrollment-service | 3003 | `enrollments_db`  | Enroll a user in a course; validates both through the other services over HTTP |
+| chat-service       | 3004 | `chat_db`         | Live chat rooms (Socket.IO), admin kick/mute, presence, live stats (SSE); REST + Socket.IO + SSE on one server. Reached **directly** by the browser, not through the gateway |
 
 ### Request flow
 
@@ -32,6 +33,11 @@ API Gateway :4000   ── GET /health (own)
                                   ├──────────────────► user-service
                                   │  GET /courses/:id (HTTP, 5 s timeout)
                                   └──────────────────► course-service
+
+Browser (Next.js :3002)  ── /chat and /admin pages, direct to NEXT_PUBLIC_CHAT_URL
+   │  Socket.IO (WebSocket) + SSE (EventSource) + REST, same server and port
+   ▼
+chat-service :3004 ──► chat_db   (not proxied by the gateway, see section 9)
 ```
 
 **Design principles**
@@ -72,7 +78,8 @@ Each app reads its own env file. Copy the `.env.example` in each folder to `.env
 | course-service     | `course-service/.env`     | `PORT`, `MONGODB_URI`, `MONGODB_DB_NAME` (`courses_db`)                                                |
 | enrollment-service | `enrollment-service/.env` | `PORT`, `MONGODB_URI`, `MONGODB_DB_NAME` (`enrollments_db`), `USER_SERVICE_URL`, `COURSE_SERVICE_URL` |
 | api-gateway        | `api-gateway/.env`        | `PORT`, `USER_SERVICE_URL`, `COURSE_SERVICE_URL`, `ENROLLMENT_SERVICE_URL`, `FRONTEND_ORIGIN`          |
-| frontend           | `frontend/.env.local`     | `NEXT_PUBLIC_API_URL` (gateway URL, default `http://localhost:4000`)                                   |
+| chat-service       | `chat-service/.env`       | `PORT` (3004), `MONGODB_URI`, `MONGODB_DB_NAME` (`chat_db`), `ADMIN_KEY`, `FRONTEND_ORIGIN`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS` |
+| frontend           | `frontend/.env.local`     | `NEXT_PUBLIC_API_URL` (gateway URL, default `http://localhost:4000`), `NEXT_PUBLIC_CHAT_URL` (chat-service URL, default `http://localhost:3004`) |
 
 Example shape for a service that uses MongoDB (placeholders only):
 
@@ -92,6 +99,7 @@ Start the components in this order, each in its own terminal (run `npm install` 
 cd user-service       && npm install && npm run start:dev   # :3000
 cd course-service     && npm install && npm run start:dev   # :3001
 cd enrollment-service && npm install && npm run start:dev   # :3003
+cd chat-service       && npm install && npm run start:dev   # :3004
 cd api-gateway        && npm install && npm run start:dev   # :4000
 cd frontend           && npm install && npm run dev         # :3002
 ```
@@ -195,6 +203,8 @@ The API uses small numeric ids rather than MongoDB `ObjectId`s. Each database ha
 | `/users`, `/users/[id]`      | List, view, edit and delete users                         |
 | `/courses`, `/courses/[id]`  | List, create, view, edit and delete courses               |
 | `/enrollments`               | List enrollments, enroll a user in a course, remove one   |
+| `/chat`                      | Live chat: rooms, typing, presence, admin controls (talks to chat-service directly) |
+| `/admin`                     | Live statistics dashboard fed by SSE (needs the admin key) |
 
 The frontend reads the gateway URL from `NEXT_PUBLIC_API_URL` (default `http://localhost:4000`).
 
@@ -222,3 +232,71 @@ The frontend reads the gateway URL from `NEXT_PUBLIC_API_URL` (default `http://l
 - **No stock or capacity logic.** Any number of users can enroll in a course; the only rule is one enrollment per user and course.
 - **HTTP-only communication.** Services and the gateway talk over HTTP/JSON; the TCP transport comes in Lab 7.
 - **No distributed transactions.** Deleting a user or course does not remove their enrollments, and an enrollment keeps the course name and price from when it was created.
+
+---
+
+## 9. Live Chat (CS425 assignment)
+
+**What it is.** `chat-service` is a fifth NestJS app (port **3004**, database `chat_db`) that implements the live-chat assignment: Socket.IO rooms, typing indicator, state recovery after a reconnect, rate limiting (2 messages per second per user), online/offline presence for everyone, MongoDB message persistence that survives a restart, and admin kick / mute (Part 1); plus a Server-Sent Events statistics stream and a Next.js dashboard (Part 2).
+
+**One server, three protocols.** REST (`/health`, `/rooms`, `/rooms/:room/messages`, `/stats`), the Socket.IO gateway and the SSE stream (`/stats/stream`) are all served by the same NestJS HTTP server on port 3004. The browser connects to it directly through `NEXT_PUBLIC_CHAT_URL`; this is a documented deviation from the "everything goes through the gateway" rule, because proxying WebSocket/SSE through the gateway is out of scope and the assignment asks for one server for both. Responses are plain JSON (no `{ statusCode, message, data }` envelope in this service). Full event and endpoint reference: [chat-service/README.md](chat-service/README.md).
+
+**Configuration.**
+
+- `chat-service/.env` (copy from `chat-service/.env.example`): `PORT`, `MONGODB_URI`, `MONGODB_DB_NAME`, `ADMIN_KEY`, `FRONTEND_ORIGIN` (CORS, comma-separated), `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW_MS`. Choose your own `ADMIN_KEY`; never commit it.
+- `frontend/.env.local` (copy from `frontend/.env.local.example`): `NEXT_PUBLIC_CHAT_URL=http://localhost:3004`.
+
+**Start.**
+
+```bash
+cd chat-service && npm install && cp .env.example .env   # fill in MONGODB_URI and ADMIN_KEY
+npm run start:dev                                        # http://localhost:3004  (GET /health)
+cd ../frontend && npm install && npm run dev             # http://localhost:3002
+```
+
+Open **http://localhost:3002/chat** to chat and **http://localhost:3002/admin** for the dashboard. chat-service does not need the other services (the gateway, user, course and enrollment services) to be running.
+
+**Testing with several clients.** Presence, rooms and typing need more than one user. The chat session is kept per browser tab (sessionStorage, so a reload keeps you signed in), which means several tabs also work, but separate windows are easier to watch side by side:
+
+1. Open `/chat` in a normal window and join as `alice` in `#general`.
+2. Open `/chat` in a **private/incognito window** and join as `bob` in `#general`.
+3. Open `/chat` in a **second browser** (for example Safari next to Chrome) and join as `carol` in `#random`.
+
+Now type in one window to see the typing indicator in the others, send messages (only people in the same room get them), close a window to watch that user go offline in the others' Users list, and use "Simulate disconnect" to see state recovery (messages sent while disconnected arrive once on reconnect). Sending more than 2 messages per second shows the "Slow down" notice.
+
+**Admin role.** There is no login. In the join form, fill the optional **Admin key** field with the server's `ADMIN_KEY`; the user then gets an Admin badge and Kick / Mute / Unban buttons next to the other users in the same room (admins cannot moderate themselves or each other). Kicked users get a persistent ban for that room until an admin unbans them; the Users list shows a *Banned* badge and an *Unban* button to the admin, and a *Muted* badge for muted users. The username `system` is reserved for server notices. The same key opens the **/admin** dashboard (messages per minute, largest room, most active user, connected users, live chart and rooms table, pushed over SSE).
+
+**Tests.**
+
+```bash
+cd chat-service
+npm test                 # unit tests (vitest), no database needed
+```
+
+The live end-to-end test (`npm run test:e2e:live`, 34 checks covering REST, Socket.IO, restart persistence and SSE) runs against a **running throwaway test instance** and **creates test data** in whatever database that instance uses, so never point it at a shared or production database. Example with a local MongoDB:
+
+```bash
+# terminal 1: test instance (local mongod on :27027, separate port and database)
+cd chat-service && npm run build
+PORT=3994 MONGODB_URI=mongodb://127.0.0.1:27027 MONGODB_DB_NAME=chat_e2e ADMIN_KEY=e2e-admin \
+  RATE_LIMIT_MAX=2 RATE_LIMIT_WINDOW_MS=1000 node dist/main.js
+# terminal 2: the test (CHAT_RESTART_CMD = a command that restarts the instance above with the same env;
+# without it the restart-persistence checks are skipped)
+cd chat-service && CHAT_URL=http://localhost:3994 ADMIN_KEY=e2e-admin node test/e2e.mjs
+```
+
+**Screenshots.** Captured from a real browser walkthrough, in [docs/screenshots/](docs/screenshots/):
+
+| Feature | Screenshot |
+| ------- | ---------- |
+| Join form | [01-join-form.png](docs/screenshots/01-join-form.png) |
+| Rooms, two users | [02-rooms-two-users-general.png](docs/screenshots/02-rooms-two-users-general.png) |
+| Room isolation | [03-room-isolation-carol-random.png](docs/screenshots/03-room-isolation-carol-random.png) |
+| Typing indicator | [04-typing-indicator.png](docs/screenshots/04-typing-indicator.png) |
+| Rate limiting | [05-rate-limit.png](docs/screenshots/05-rate-limit.png) |
+| Presence online/offline | [06-presence-online-offline.png](docs/screenshots/06-presence-online-offline.png) |
+| State recovery | [07-state-recovery.png](docs/screenshots/07-state-recovery.png) |
+| Admin mute | [08-admin-mute.png](docs/screenshots/08-admin-mute.png), [08b (admin view)](docs/screenshots/08b-admin-mute-teacher-view.png) |
+| Admin kick / ban | [09-admin-kick.png](docs/screenshots/09-admin-kick.png), [09b (admin view, Banned + Unban)](docs/screenshots/09b-admin-kick-teacher-view.png), [09c (after unban)](docs/screenshots/09c-admin-unban-teacher-view.png) |
+| History after reload | [10-history-after-reload.png](docs/screenshots/10-history-after-reload.png) |
+| Dashboard (SSE) | [11-admin-dashboard.png](docs/screenshots/11-admin-dashboard.png), [12 (live update)](docs/screenshots/12-admin-dashboard-live.png), [11b (wrong key)](docs/screenshots/11b-admin-wrong-key.png) |

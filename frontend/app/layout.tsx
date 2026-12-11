@@ -18,10 +18,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <Link href="/courses">Courses</Link>
             <Link href="/users">Users</Link>
             <Link href="/enrollments">Enrollments</Link>
+            <Link href="/chat">Chat</Link>
+            <Link href="/admin">Admin</Link>
           </nav>
         </header>
         <main className="container">{children}</main>
-        <footer>Next.js → API Gateway → user, course and enrollment services</footer>
+        <footer>Next.js → API Gateway → user, course and enrollment services · Chat: browser → chat-service (Socket.IO + SSE)</footer>
       </body>
     </html>
   );

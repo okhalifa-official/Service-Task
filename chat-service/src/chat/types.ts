@@ -23,7 +23,11 @@ export interface AckError {
 }
 
 /** Every client->server event answers with an ack: `{ ok: true, ... }` or an AckError. */
-export type Ack = ({ ok: true } & Record<string, unknown>) | AckError;
+export type Ack = (
+  { ok: true } 
+  & 
+  Record<string, unknown>
+) | AckError;
 
 export function fail(error: ErrorCode, message: string, extra: { retryAfterMs?: number } = {}): AckError {
   return { ok: false, error, message, ...extra };

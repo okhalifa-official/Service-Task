@@ -1,22 +1,22 @@
 # chat-service
 
 Live chat with rooms (Socket.IO) and live statistics (Server-Sent Events), served by **one NestJS app on one port (3004)**.
-REST, WebSocket and SSE all share the same HTTP server: `@WebSocketGateway({ cors })` has no port argument, so it attaches to the HTTP server that `app.listen()` creates.
+REST, WebSocket and SSE all share the same HTTP server: `@WebSocketGateway()` has no port argument, so it attaches to the HTTP server that `app.listen()` creates. `main.ts` applies the same CORS origins to REST/SSE (`app.enableCors`) and to Socket.IO (a small `IoAdapter` subclass).
 
-Assignment features implemented
+## Features
 
-| # | Feature | Where |
-|---|---------|-------|
-| 2.1 | Rooms | `chat.gateway.ts` (`join`), `room-state.service.ts` |
-| 2.2 | Typing indicator | `chat.gateway.ts` (`typing`) |
-| 2.3 | State recovery with `lastMessageId` | `join` + `history-query.ts` |
-| 2.4 | Rate limit, 2 msgs/sec/user | `rate-limiter.ts` |
-| 2.5 | Online/offline presence for everyone | `presence` event, `room-state.service.ts` |
-| 2.6 | MongoDB persistence | `messages.service.ts`, `database.ts` |
-| 2.7 | Admin kick + mute | `kick`/`unban`/`mute` events, `moderation.service.ts` |
-| Part 2 | SSE stats stream | `stats/stats.controller.ts`, `stats.service.ts`, `stats.calc.ts` |
+| Feature | Where |
+|---------|-------|
+| Rooms | `chat.gateway.ts` (`join`), `room-state.service.ts` |
+| Typing indicator | `chat.gateway.ts` (`typing`) |
+| State recovery with `lastMessageId` | `join` + `history-query.ts` |
+| Rate limit, 2 msgs/sec/user (configurable) | `rate-limiter.ts` |
+| Online/offline presence for everyone | `presence` event, `room-state.service.ts` |
+| MongoDB persistence | `messages.service.ts`, `database.ts` |
+| Admin kick, unban and mute | `kick`/`unban`/`mute` events, `moderation.service.ts` |
+| Live statistics stream (SSE) | `stats/stats.controller.ts`, `stats.service.ts`, `stats.calc.ts` |
 
-Note: unlike the other services, this service has **no `TransformInterceptor` envelope**. Responses are plain JSON (`[...]` / `{...}`), and the browser connects to it **directly** (`NEXT_PUBLIC_CHAT_URL`), not through the api-gateway, because the gateway does not proxy WebSocket/SSE.
+Responses are plain JSON (`[...]` / `{...}`). The browser connects to this service **directly** (`NEXT_PUBLIC_CHAT_URL`) rather than through the api-gateway, because WebSocket and SSE connections are long-lived and the gateway forwards plain HTTP requests.
 
 ## Environment (`.env`, copy from `.env.example`)
 
@@ -64,7 +64,7 @@ type ChatMessage = { id: number; room: string; username: string; text: string;
 
 | Event | Payload | Ack on success | Notes |
 |-------|---------|----------------|-------|
-| `join` | `{ room, username, adminKey?, lastMessageId? }` | `{ ok, room, username, isAdmin, muted, history: ChatMessage[], recovered: boolean }` | `BANNED` if banned from the room. One room per socket: joining another room leaves the previous one. If `lastMessageId` is an integer, `history` = **all** messages with `id > lastMessageId` ascending and `recovered: true` (2.3); otherwise the last 50 ascending, `recovered: false`. `isAdmin` is true only when `adminKey` equals `ADMIN_KEY` (a wrong key just means not admin). |
+| `join` | `{ room, username, adminKey?, lastMessageId? }` | `{ ok, room, username, isAdmin, muted, history: ChatMessage[], recovered: boolean }` | `BANNED` if banned from the room. One room per socket: joining another room leaves the previous one. If `lastMessageId` is an integer, `history` = **all** messages with `id > lastMessageId` ascending and `recovered: true`; otherwise the last 50 ascending, `recovered: false`. `isAdmin` is true only when `adminKey` equals `ADMIN_KEY` (a wrong key just means not admin). |
 | `sendMessage` | `{ text }` | `{ ok, message }` | Checks in order: `NOT_JOINED`, `INVALID`, `MUTED`, `RATE_LIMITED` (with `retryAfterMs`). Rejected messages are not stored or counted. On success the message is saved, then `message` is emitted to the room. |
 | `typing` | `{ isTyping: boolean }` | none | Relayed as `typing` to the **other** sockets in the room. The server itself sends `isTyping:false` when the user sends a message, leaves, switches room or disconnects. |
 | `kick` | `{ username }` | `{ ok }` | Admin, same room. Saves a ban, removes all sockets of the target from the room (they get `kicked`), posts a system message, broadcasts presence. Banned users get `BANNED` on `join` until unbanned. |

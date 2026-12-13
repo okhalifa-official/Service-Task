@@ -130,7 +130,7 @@ There is no login. A user is an admin if they send `adminKey` in `join` and it e
 ## Code map
 
 ```
-src/main.ts, env.ts, app.module.ts, health.controller.ts, database.ts
+src/main.ts, app.module.ts, health.controller.ts, database.ts
 src/chat/      chat.gateway.ts (socket events) - room-state.service.ts (who is where, presence, typing)
                rate-limiter.ts - messages.service.ts (MongoDB) - moderation.service.ts (bans/mutes, bannedRooms/mutedRooms)
                history-query.ts - validation.ts - types.ts - chat.module.ts

@@ -13,7 +13,6 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { keyMatches } from '../common/admin-key.js';
-import { frontendOrigins } from '../env.js';
 import { StatsService } from '../stats/stats.service.js';
 import { MessagesService } from './messages.service.js';
 import { ModerationService } from './moderation.service.js';
@@ -26,7 +25,8 @@ import { asObject, cleanText, isRoom, isUsername } from './validation.js';
 const roomKey = (room: string) => `room:${room}`;
 
 // No port argument: the gateway attaches to the SAME HTTP server as REST and SSE.
-@WebSocketGateway({ cors: { origin: frontendOrigins() } })
+// CORS for Socket.IO is set in main.ts (CorsIoAdapter), from the same FRONTEND_ORIGIN list.
+@WebSocketGateway()
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect, OnApplicationBootstrap {
   @WebSocketServer() server!: Server;
   private readonly logger = new Logger(ChatGateway.name);
